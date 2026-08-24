@@ -5,3 +5,6 @@ __pycache__/
 .coverage
 htmlcov/
 .venv/
+node_modules/
+
+subtitles/node_modules/

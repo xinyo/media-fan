@@ -210,18 +210,20 @@ function Invoke-MergeScan {
         $folderPath = $dir.Name
         $files = $dir.Group
 
-        # 提取分段信息
+        # 提取分段信息（按基础名分组）
         $parts = @{}
         foreach ($f in $files) {
             $info = Get-PartInfo $f.Name
             if ($info) {
                 $key = $info.Base.ToLower()
-                if (-not $parts.ContainsKey($key)) { $parts[$key] = @() }
-                $parts[$key] += @{
-                    File  = $f.FullName
-                    Part  = $info.Part
-                    Ext   = $info.Ext
-                }
+                # 用 List 收集，避免 @() + @{} 在个别环境中被当作哈希表合并、丢失分段
+                if (-not $parts.ContainsKey($key)) { $parts[$key] = [System.Collections.Generic.List[object]]::new() }
+                $parts[$key].Add([pscustomobject]@{
+                    File = $f.FullName
+                    Name = $f.Name
+                    Part = $info.Part
+                    Ext  = $info.Ext
+                })
             }
         }
 
@@ -234,10 +236,13 @@ function Invoke-MergeScan {
         Write-Host "`n📁 文件夹: $folderLabel" -ForegroundColor Yellow
 
         foreach ($entry in $parts.GetEnumerator()) {
-            $group = $entry.Value | Sort-Object Part
+            # 显式按分段序号排序（Part 为数字，Name 作为同序号时的稳定次序）
+            $group = $entry.Value | Sort-Object -Property Part, Name
             if ($group.Count -ge 2) {
                 Write-Host "  ➜ 发现分段: $($entry.Key) ($($group.Count) 部分)" -ForegroundColor White
-                $partFiles = $group | ForEach-Object { $_.File }
+                $partFiles = @($group | ForEach-Object { $_.File })
+                $mergeOrder = ($group | ForEach-Object { $_.Name }) -join " → "
+                Write-Host "    └ 合并顺序: $mergeOrder" -ForegroundColor DarkGray
                 $ok = Merge-VideoParts -BaseName $entry.Key -PartFiles $partFiles -OutputDir $folderPath
                 if ($ok) { $totalMerged++ }
             } else {
@@ -266,7 +271,7 @@ try {
     Write-Host @"
 
   ╔══════════════════════════════════════════════╗
-  ║        🎬 视频分段合并工具 v1.0              ║
+  ║        🎬 视频分段合并工具 v1.1              ║
   ║   合并 CD1+CD2 / Part1+Part2 / _01+_02 等   ║
   ╚══════════════════════════════════════════════╝
 
